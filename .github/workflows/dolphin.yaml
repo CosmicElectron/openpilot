@@ -1,0 +1,70 @@
+# Fork only: runs upstream's checks on the dolphin-* branches, plus a rehearsal of what the device's installer does.
+# process_replay is left out, it compares driving output and the dolphin-record branch can't drive.
+name: dolphin
+
+on:
+  push:
+    branches:
+      - 'dolphin-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: installer rehearsal
+    runs-on: ubuntu-24.04
+    env:
+      REPO: https://github.com/${{ github.repository }}.git
+      BRANCH: ${{ github.ref_name }}
+    steps:
+    # same commands as openpilot/selfdrive/ui/installer/installer.cc
+    - name: Clone like a fresh install
+      run: GIT_LFS_SKIP_SMUDGE=1 git clone --progress $REPO -b $BRANCH --depth=1 --recurse-submodules tmppilot
+    - name: Finish like a fresh install
+      working-directory: tmppilot
+      run: |
+        git checkout $BRANCH
+        git reset --hard origin/$BRANCH
+        git submodule update --init
+        ./tools/lfs.sh pull
+    - name: Check the result
+      working-directory: tmppilot
+      run: |
+        test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+        test -x ./launch_openpilot.sh
+        git submodule status --recursive
+        ! git submodule status --recursive | grep '^[-+U]'
+        git -C opendbc_repo remote get-url origin | grep -x 'https://github.com/${{ github.repository_owner }}/opendbc.git'
+        ! git ls-files ':(attr:filter=lfs)' | xargs -d '\n' grep -l '^version https://git-lfs.github.com/spec/v1$'
+
+  static_analysis:
+    name: static analysis
+    runs-on: ubuntu-24.04
+    env: &env
+      CI: 1
+      PYTHONPATH: ${{ github.workspace }}
+      GIT_CONFIG_COUNT: 1
+      GIT_CONFIG_KEY_0: lfs.fetchexclude
+      GIT_CONFIG_VALUE_0: openpilot/selfdrive/modeld/models/big_driving_tinygrad.pkl
+    steps:
+    - uses: actions/checkout@v7
+    - run: ./tools/op.sh setup
+    - name: Static analysis
+      run: scripts/lint/lint.sh
+
+  unit_tests:
+    name: build and unit tests
+    runs-on: ubuntu-24.04
+    env: *env
+    steps:
+    - uses: actions/checkout@v7
+    - run: ./tools/op.sh setup
+    - name: Build openpilot
+      run: tools/op.sh build
+    - name: Run unit tests
+      timeout-minutes: 30
+      env:
+        RAYLIB_BACKEND: headless
+      run: tools/op.sh test
