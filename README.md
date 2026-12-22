@@ -1,3 +1,8 @@
+> [!WARNING]
+> **Work in progress, do not install.** This is openpilot 1.0 with an unfinished port for the BYD Dolphin. Nobody has
+> recorded a drive of this car yet, so its constants are missing, and nothing here can or should control a Dolphin.
+> All of the port is in the `opendbc_repo` submodule; openpilot itself is unchanged.
+
 <div align="center" style="text-align: center;">
 
 <h1>openpilot</h1>
